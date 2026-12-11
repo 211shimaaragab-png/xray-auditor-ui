@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>X-Ray Code Auditor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({ startOnLoad: false, theme: "dark" });
+  </script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+
+  <!-- Top Navbar -->
+  <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="px-2.5 py-1 rounded-lg bg-purple-600 text-white font-bold text-sm tracking-wide">X-RAY</span>
+        <div>
+          <h1 class="text-lg font-bold text-white leading-tight">X-Ray Code Auditor</h1>
+          <p class="text-xs text-slate-400">Static Security Analysis, Auto-Fix, UML & Shared Reviews</p>
+        </div>
+      </div>
+
+      <!-- API URL Config -->
+      <div class="flex flex-wrap items-center gap-2">
+        <input
+          id="apiBaseUrl"
+          type="text"
+          value="http://127.0.0.1:8004"
+          placeholder="http://127.0.0.1:8004 or https://8004-...colab.dev"
+          class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 w-72 focus:outline-none focus:border-purple-500"
+        />
+        <button
+          onclick="checkServerStatus()"
+          class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs px-3 py-1.5 rounded-lg text-purple-300 font-medium transition"
+        >
+          Test API
+        </button>
+        <span id="serverStatus" class="text-xs text-slate-400">Not checked</span>
+      </div>
+
+      <!-- Auth Status -->
+      <div class="flex items-center gap-2">
+        <span id="userBadge" class="text-xs text-slate-300 bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700">
+          Guest Mode
+        </span>
+        <button
+          id="openAuthBtn"
+          onclick="toggleAuthModal(true)"
+          class="bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition"
+        >
+          Login / Register
+        </button>
+        <button
+          id="logoutBtn"
+          onclick="logoutUser()"
+          class="hidden bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 text-xs px-3 py-1.5 rounded-lg transition"
+        >
+          Logout
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+
+    <!-- Top Action & Share Loader Bar -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-white">Python Source Code Editor</h2>
+          <p class="text-xs text-slate-400">Paste Python code below to audit vulnerabilities, generate UML, and auto-fix issues.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            onclick="loadSampleCode()"
+            class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3 py-2 rounded-lg border border-slate-700 transition"
+          >
+            Load Sample
+          </button>
+          <button
+            onclick="analyzeCode()"
+            id="analyzeBtn"
+            class="bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow transition"
+          >
+            Analyze Code
+          </button>
+          <button
+            onclick="autoFixCode()"
+            id="fixBtn"
+            class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow transition"
+          >
+            Auto-Fix Issues
+          </button>
+        </div>
+      </div>
+
+      <!-- Load Shared Audit -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-2">
+        <label class="text-xs font-semibold text-slate-300">Open Shared Report by Token</label>
+        <div class="flex gap-2">
+          <input
+            id="shareTokenInput"
+            type="text"
+            placeholder="e.g. 25223298"
+            class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-purple-500"
+          />
+          <button
+            onclick="loadSharedAudit()"
+            class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition"
+          >
+            Load
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Editors Grid: Original vs Fixed -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold text-purple-300 uppercase tracking-wider">Original Code</span>
+          <span id="currentAuditMeta" class="text-xs text-slate-400">No active audit</span>
+        </div>
+        <textarea
+          id="codeInput"
+          rows="13"
+          spellcheck="false"
+          placeholder="Write or paste Python code here..."
+          class="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 font-mono text-xs text-slate-100 focus:outline-none focus:border-purple-500 leading-relaxed"
+        ></textarea>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold text-emerald-300 uppercase tracking-wider">Auto-Fixed Code</span>
+          <button
+            onclick="copyFixedCode()"
+            class="text-xs text-slate-400 hover:text-white underline"
+          >
+            Copy Fixed Code
+          </button>
+        </div>
+        <textarea
+          id="fixedCodeOutput"
+          rows="13"
+          readonly
+          spellcheck="false"
+          placeholder="Click 'Auto-Fix Issues' after analysis to see remediated code..."
+          class="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 font-mono text-xs text-emerald-300 focus:outline-none leading-relaxed"
+        ></textarea>
+      </div>
+    </div>
+
+    <!-- Metrics Cards -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Health Score</p>
+        <p id="healthScoreVal" class="text-2xl font-bold text-purple-400 mt-1">--</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Security Score</p>
+        <p id="securityScoreVal" class="text-2xl font-bold text-emerald-400 mt-1">--</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Clean Code</p>
+        <p id="cleanScoreVal" class="text-2xl font-bold text-sky-400 mt-1">--</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Performance</p>
+        <p id="perfScoreVal" class="text-2xl font-bold text-amber-400 mt-1">--</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Detected Issues</p>
+        <p id="issuesCountVal" class="text-2xl font-bold text-rose-400 mt-1">0</p>
+      </div>
+    </div>
+
+    <!-- Issues + UML Diagram -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <!-- Issues List -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <h3 class="text-sm font-semibold text-white mb-3">Detected Vulnerabilities & Issues</h3>
+        <div id="issuesList" class="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+          <p class="text-xs text-slate-500">Run an analysis to inspect code issues.</p>
+        </div>
+      </div>
+
+      <!-- UML Visualization -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-semibold text-white">Generated UML Class Diagram</h3>
+          <span class="text-xs text-slate-400">Mermaid.js</span>
+        </div>
+        <div id="umlContainer" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg p-4 flex items-center justify-center overflow-auto min-h-[240px]">
+          <p class="text-xs text-slate-500">UML diagram will appear here after analysis.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- History + Collaborative Comments -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <!-- Audit History -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-semibold text-white">Audit History</h3>
+          <button
+            onclick="loadHistory()"
+            class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 rounded-lg text-purple-300"
+          >
+            Refresh History
+          </button>
+        </div>
+        <div class="overflow-x-auto max-h-72">
+          <table class="w-full text-left text-xs">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-2">ID</th>
+                <th class="py-2">Share Token</th>
+                <th class="py-2">Score</th>
+                <th class="py-2">Created</th>
+                <th class="py-2">Action</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody" class="divide-y divide-slate-800/70">
+              <tr>
+                <td colspan="5" class="py-4 text-center text-slate-500">Click Refresh History to load audits.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Review Comments -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-semibold text-white">Review Comments</h3>
+            <span id="activeTokenBadge" class="text-xs text-purple-300 font-mono">No token active</span>
+          </div>
+          <div id="commentsList" class="space-y-2 max-h-48 overflow-y-auto mb-3 pr-1">
+            <p class="text-xs text-slate-500">Analyze or load a shared report to view and add comments.</p>
+          </div>
+        </div>
+
+        <div class="border-t border-slate-800 pt-3 grid grid-cols-1 sm:grid-cols-4 gap-2">
+          <input
+            id="commentAuthor"
+            type="text"
+            placeholder="Your name"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-purple-500"
+          />
+          <input
+            id="commentLine"
+            type="number"
+            min="1"
+            value="1"
+            placeholder="Line #"
+            class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-purple-500"
+          />
+          <input
+            id="commentText"
+            type="text"
+            placeholder="Write review comment..."
+            class="sm:col-span-2 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-purple-500"
+          />
+          <button
+            onclick="postComment()"
+            class="sm:col-span-4 bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold py-2 rounded-lg transition"
+          >
+            Add Comment
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Auth Modal -->
+  <div id="authModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">Account Access</h3>
+        <button onclick="toggleAuthModal(false)" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+
+      <div class="flex gap-2 bg-slate-950 p-1 rounded-lg border border-slate-800">
+        <button id="tabLogin" onclick="switchAuthTab('login')" class="flex-1 py-1.5 rounded-md text-xs font-semibold bg-purple-600 text-white">
+          Login
+        </button>
+        <button id="tabRegister" onclick="switchAuthTab('register')" class="flex-1 py-1.5 rounded-md text-xs font-semibold text-slate-400">
+          Register
+        </button>
+      </div>
+
+      <div class="space-y-3">
+        <div id="nameFieldWrapper" class="hidden">
+          <label class="block text-xs text-slate-400 mb-1">Full Name</label>
+          <input id="authName" type="text" placeholder="Alshimaa Ragab" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Email</label>
+          <input id="authEmail" type="email" placeholder="user@example.com" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Password</label>
+          <input id="authPassword" type="password" placeholder="••••••••" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+        </div>
+        <p id="authFeedback" class="text-xs text-rose-400"></p>
+        <button onclick="submitAuth()" class="w-full bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold py-2.5 rounded-lg transition">
+          Continue
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentUser = null;
+    let currentAuditId = null;
+    let currentShareToken = null;
+    let authMode = "login";
+
+    function getBaseUrl() {
+      return document.getElementById("apiBaseUrl").value.trim().replace(/\/+$/, "");
+    }
+
+    async function checkServerStatus() {
+      const statusEl = document.getElementById("serverStatus");
+      statusEl.textContent = "Checking...";
+      statusEl.className = "text-xs text-amber-400";
+      try {
+        const res = await fetch(`${getBaseUrl()}/`);
+        const data = await res.json();
+        if (res.ok) {
+          statusEl.textContent = "Connected ✓";
+          statusEl.className = "text-xs text-emerald-400 font-medium";
+        } else {
+          throw new Error(data.detail || "Error");
+        }
+      } catch (err) {
+        statusEl.textContent = "Offline / Blocked";
+        statusEl.className = "text-xs text-rose-400 font-medium";
+      }
+    }
+
+    function toggleAuthModal(show) {
+      document.getElementById("authModal").classList.toggle("hidden", !show);
+      document.getElementById("authFeedback").textContent = "";
+    }
+
+    function switchAuthTab(mode) {
+      authMode = mode;
+      const isReg = mode === "register";
+      document.getElementById("nameFieldWrapper").classList.toggle("hidden", !isReg);
+      document.getElementById("tabLogin").className = isReg
+        ? "flex-1 py-1.5 rounded-md text-xs font-semibold text-slate-400"
+        : "flex-1 py-1.5 rounded-md text-xs font-semibold bg-purple-600 text-white";
+      document.getElementById("tabRegister").className = isReg
+        ? "flex-1 py-1.5 rounded-md text-xs font-semibold bg-purple-600 text-white"
+        : "flex-1 py-1.5 rounded-md text-xs font-semibold text-slate-400";
+    }
+
+    async function submitAuth() {
+      const name = document.getElementById("authName").value.trim();
+      const email = document.getElementById("authEmail").value.trim();
+      const password = document.getElementById("authPassword").value.trim();
+      const feedback = document.getElementById("authFeedback");
+
+      if (!email || !password || (authMode === "register" && !name)) {
+        feedback.textContent = "Please fill in all required fields.";
+        return;
+      }
+
+      const endpoint = authMode === "register" ? "/api/register" : "/api/login";
+      const payload = authMode === "register" ? { name, email, password } : { email, password };
+
+      try {
+        const res = await fetch(`${getBaseUrl()}${endpoint}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          feedback.textContent = data.detail || "Authentication failed.";
+          return;
+        }
+        currentUser = data;
+        document.getElementById("userBadge").textContent = `${data.name} (ID: ${data.user_id})`;
+        document.getElementById("commentAuthor").value = data.name;
+        document.getElementById("openAuthBtn").classList.add("hidden");
+        document.getElementById("logoutBtn").classList.remove("hidden");
+        toggleAuthModal(false);
+        loadHistory();
+      } catch (err) {
+        feedback.textContent = "Cannot connect to API server.";
+      }
+    }
+
+    function logoutUser() {
+      currentUser = null;
+      document.getElementById("userBadge").textContent = "Guest Mode";
+      document.getElementById("openAuthBtn").classList.remove("hidden");
+      document.getElementById("logoutBtn").classList.add("hidden");
+    }
+
+    function loadSampleCode() {
+      document.getElementById("codeInput").value =
+`import sqlite3
+
+API_KEY = "sk-live-987654321"
+
+class UserRepository:
+    def get_user(self, user_id):
+        query = f"SELECT * FROM users WHERE id = {user_id}"
+        return query
+
+    def parse_input(self, raw):
+        return eval(raw)`;
+    }
+
+    async function analyzeCode() {
+      const code = document.getElementById("codeInput").value;
+      if (!code.trim()) {
+        alert("Please paste some Python code first.");
+        return;
+      }
+
+      const btn = document.getElementById("analyzeBtn");
+      btn.textContent = "Analyzing...";
+      btn.disabled = true;
+
+      try {
+        const res = await fetch(`${getBaseUrl()}/api/analyze`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code,
+            user_id: currentUser ? currentUser.user_id : null
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Analysis failed");
+
+        currentAuditId = data.audit_id;
+        currentShareToken = data.share_token;
+        document.getElementById("fixedCodeOutput").value = "";
+        updateAuditMeta();
+        renderMetrics(data.health_score, data.metrics, data.issues);
+        renderIssues(data.issues);
+        await renderUml(data.uml_diagram);
+        renderComments([]);
+        loadHistory();
+      } catch (err) {
+        alert("Error: " + err.message);
+      } finally {
+        btn.textContent = "Analyze Code";
+        btn.disabled = false;
+      }
+    }
+
+    async function autoFixCode() {
+      const code = document.getElementById("codeInput").value;
+      if (!code.trim() && !currentAuditId) {
+        alert("Analyze or enter code first.");
+        return;
+      }
+
+      const btn = document.getElementById("fixBtn");
+      btn.textContent = "Fixing...";
+      btn.disabled = true;
+
+      try {
+        const payload = currentAuditId ? { audit_id: currentAuditId, code } : { code };
+        const res = await fetch(`${getBaseUrl()}/api/fix`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Fix failed");
+
+        document.getElementById("fixedCodeOutput").value = data.fixed_code || "";
+        renderMetrics(data.health_score, data.metrics, data.issues);
+        renderIssues(data.issues);
+        await renderUml(data.uml_diagram);
+        loadHistory();
+      } catch (err) {
+        alert("Error: " + err.message);
+      } finally {
+        btn.textContent = "Auto-Fix Issues";
+        btn.disabled = false;
+      }
+    }
+
+    function updateAuditMeta() {
+      document.getElementById("currentAuditMeta").textContent =
+        currentAuditId ? `Audit #${currentAuditId} • Token: ${currentShareToken}` : "No active audit";
+      document.getElementById("activeTokenBadge").textContent =
+        currentShareToken ? `Token: ${currentShareToken}` : "No token active";
+    }
+
+    function renderMetrics(healthScore, metrics, issues) {
+      document.getElementById("healthScoreVal").textContent = healthScore ?? "--";
+      document.getElementById("securityScoreVal").textContent = metrics?.security_score ?? "--";
+      document.getElementById("cleanScoreVal").textContent = metrics?.clean_code_score ?? "--";
+      document.getElementById("perfScoreVal").textContent = metrics?.performance_score ?? "--";
+      document.getElementById("issuesCountVal").textContent = Array.isArray(issues) ? issues.length : 0;
+    }
+
+    function renderIssues(issues) {
+      const container = document.getElementById("issuesList");
+      if (!issues || issues.length === 0) {
+        container.innerHTML = `<div class="p-3 rounded-lg bg-emerald-950/40 border border-emerald-800/60 text-xs text-emerald-300">No security or syntax issues detected!</div>`;
+        return;
+      }
+      container.innerHTML = issues.map(item => `
+        <div class="p-3 rounded-lg bg-slate-950 border border-rose-900/50">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-rose-300">${item.title}</span>
+            <span class="text-[11px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono">Line ${item.line_no}</span>
+          </div>
+          <p class="text-xs text-slate-400 mt-1">${item.description}</p>
+        </div>
+      `).join("");
+    }
+
+    async function renderUml(umlText) {
+      const container = document.getElementById("umlContainer");
+      if (!umlText) {
+        container.innerHTML = `<p class="text-xs text-slate-500">No UML diagram available.</p>`;
+        return;
+      }
+      try {
+        const id = "uml_" + Date.now();
+        const { svg } = await mermaid.render(id, umlText);
+        container.innerHTML = svg;
+      } catch (e) {
+        container.innerHTML = `<pre class="text-xs text-slate-300 whitespace-pre-wrap">${umlText}</pre>`;
+      }
+    }
+
+    async function loadHistory() {
+      const tbody = document.getElementById("historyTableBody");
+      const query = currentUser ? `?user_id=${currentUser.user_id}` : "";
+      try {
+        const res = await fetch(`${getBaseUrl()}/api/history${query}`);
+        const rows = await res.json();
+        if (!Array.isArray(rows) || rows.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-slate-500">No audits found.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = rows.map(r => `
+          <tr class="hover:bg-slate-800/40">
+            <td class="py-2 font-mono text-slate-300">#${r.audit_id}</td>
+            <td class="py-2 font-mono text-purple-300">${r.share_token}</td>
+            <td class="py-2 font-semibold text-emerald-400">${r.health_score}</td>
+            <td class="py-2 text-slate-400">${r.created_at || ""}</td>
+            <td class="py-2">
+              <button onclick="openAuditByToken('${r.share_token}')" class="text-xs text-indigo-400 hover:underline">
+                Open
+              </button>
+            </td>
+          </tr>
+        `).join("");
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-rose-400">Failed to load history.</td></tr>`;
+      }
+    }
+
+    function loadSharedAudit() {
+      const token = document.getElementById("shareTokenInput").value.trim();
+      if (token) openAuditByToken(token);
+    }
+
+    async function openAuditByToken(token) {
+      try {
+        const res = await fetch(`${getBaseUrl()}/api/share/${encodeURIComponent(token)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Shared audit not found");
+
+        currentAuditId = data.audit_id;
+        currentShareToken = data.share_token;
+        document.getElementById("codeInput").value = data.original_code || "";
+        document.getElementById("fixedCodeOutput").value = data.fixed_code || "";
+        updateAuditMeta();
+        renderMetrics(data.health_score, null, data.issues);
+        renderIssues(data.issues);
+        await renderUml(data.uml_diagram);
+        renderComments(data.comments || []);
+      } catch (err) {
+        alert("Error: " + err.message);
+      }
+    }
+
+    function renderComments(comments) {
+      const list = document.getElementById("commentsList");
+      if (!comments || comments.length === 0) {
+        list.innerHTML = `<p class="text-xs text-slate-500">No comments yet on this audit.</p>`;
+        return;
+      }
+      list.innerHTML = comments.map(c => `
+        <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+          <div class="flex items-center justify-between text-[11px] text-slate-400">
+            <span class="font-semibold text-purple-300">${c.author}</span>
+            <span>Line ${c.line_no} • ${c.created_at || ""}</span>
+          </div>
+          <p class="text-xs text-slate-200 mt-1">${c.comment_text}</p>
+        </div>
+      `).join("");
+    }
+
+    async function postComment() {
+      if (!currentShareToken) {
+        alert("Analyze code or load a shared token first.");
+        return;
+      }
+      const author = document.getElementById("commentAuthor").value.trim() || "Reviewer";
+      const line_no = parseInt(document.getElementById("commentLine").value, 10) || 1;
+      const comment_text = document.getElementById("commentText").value.trim();
+      if (!comment_text) return;
+
+      try {
+        const res = await fetch(`${getBaseUrl()}/api/comments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            share_token: currentShareToken,
+            author,
+            line_no,
+            comment_text
+          })
+        });
+        if (!res.ok) throw new Error("Failed to add comment");
+        document.getElementById("commentText").value = "";
+        await openAuditByToken(currentShareToken);
+      } catch (err) {
+        alert("Error: " + err.message);
+      }
+    }
+
+    function copyFixedCode() {
+      const fixed = document.getElementById("fixedCodeOutput").value;
+      if (!fixed) return;
+      navigator.clipboard.writeText(fixed);
+      alert("Fixed code copied!");
+    }
+  </script>
+</body>
+</html>
